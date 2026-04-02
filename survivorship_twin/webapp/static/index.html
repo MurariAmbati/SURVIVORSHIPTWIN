@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SurvivorshipTwin — Digital Twin Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.plot.ly/plotly-2.35.0.min.js"></script>
+</head>
+<body>
+  <!-- ─── SIDEBAR ─────────────────────────────────────────── -->
+  <nav id="sidebar">
+    <div class="sidebar-brand">
+      <span class="brand-icon">◉</span>
+      <h1>SurvivorshipTwin</h1>
+    </div>
+    <div class="patient-input">
+      <label for="pid">Patient ID</label>
+      <input id="pid" type="text" value="TWIN-001" placeholder="Enter Patient ID" />
+      <button id="btn-load" onclick="loadTwin()">Load Digital Twin</button>
+    </div>
+    <ul id="nav-links">
+      <li><a href="#" data-page="overview" class="active">Overview</a></li>
+      <li><a href="#" data-page="clinical">Clinical &amp; Genomics</a></li>
+      <li><a href="#" data-page="patient">Patient Wellness</a></li>
+      <li><a href="#" data-page="equity">Health Equity</a></li>
+      <li><a href="#" data-page="infra">Infrastructure</a></li>
+      <li><a href="#" data-page="ml">ML &amp; AI</a></li>
+      <li><a href="#" data-page="outcomes">Outcomes</a></li>
+      <li><a href="#" data-page="wearables">Wearables</a></li>
+      <li><a href="bodyvision.html" class="nav-cv" style="display:flex;align-items:center;gap:8px">
+        <span style="width:8px;height:8px;border-radius:50%;background:linear-gradient(135deg,#3b82f6,#8b5cf6);display:inline-block;animation:pulse 1.5s infinite"></span>
+        Body Vision
+      </a></li>
+      <li><a href="#" data-page="api">API Explorer</a></li>
+    </ul>
+    <div class="sidebar-footer">
+      <span class="status-dot" id="status-dot"></span>
+      <span id="status-text">Ready</span>
+    </div>
+  </nav>
+
+  <!-- ─── MAIN CONTENT ───────────────────────────────────── -->
+  <main id="main">
+    <header id="top-bar">
+      <button id="menu-toggle" onclick="toggleSidebar()">☰</button>
+      <h2 id="page-title">Overview</h2>
+      <div class="top-right">
+        <span id="patient-badge">TWIN-001</span>
+        <button id="btn-settings" onclick="showSettings()">⚙</button>
+      </div>
+    </header>
+    <div id="content">
+      <div class="loading-screen" id="loading">
+        <div class="spinner"></div>
+        <p>Loading Digital Twin…</p>
+      </div>
+    </div>
+  </main>
+
+  <!-- ─── SETTINGS MODAL ─────────────────────────────────── -->
+  <div id="settings-modal" class="modal" style="display:none">
+    <div class="modal-content">
+      <h3>Settings</h3>
+      <label>API Base URL
+        <input id="api-url" type="text" value="http://localhost:8000" />
+      </label>
+      <label>Theme
+        <select id="theme-select">
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <div class="modal-actions">
+        <button onclick="saveSettings()">Save</button>
+        <button onclick="closeSettings()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

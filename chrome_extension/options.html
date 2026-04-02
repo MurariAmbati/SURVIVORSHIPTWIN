@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body { font-family: "Inter", sans-serif; padding: 24px; max-width: 400px; margin: 0 auto; }
+    h1 { font-size: 18px; margin-bottom: 16px; }
+    label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 12px; }
+    input { width: 100%; padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 6px;
+            font-family: inherit; font-size: 13px; margin-top: 4px; }
+    button { margin-top: 16px; padding: 8px 20px; background: #3b82f6; color: #fff;
+             border: none; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    .saved { color: #10b981; font-size: 12px; margin-top: 8px; }
+  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <h1>SurvivorshipTwin Settings</h1>
+  <label>
+    API Base URL
+    <input id="api-url" type="text" />
+  </label>
+  <button id="save">Save</button>
+  <div class="saved" id="msg" style="display:none">Settings saved!</div>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", async () => {
+      const stored = await chrome.storage.local.get(["api_url"]);
+      document.getElementById("api-url").value = stored.api_url || "http://localhost:8000";
+    });
+    document.getElementById("save").addEventListener("click", async () => {
+      const url = document.getElementById("api-url").value.replace(/\/+$/, "");
+      await chrome.storage.local.set({ api_url: url });
+      const msg = document.getElementById("msg");
+      msg.style.display = "block";
+      setTimeout(() => msg.style.display = "none", 2000);
+    });
+  </script>
+</body>
+</html>

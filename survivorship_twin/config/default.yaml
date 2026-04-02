@@ -1,0 +1,270 @@
+# ── SurvivorshipTwin  Master Configuration ──────────────────────────
+# This file is the single source of truth for an experiment run.
+
+project:
+  name: survivorship-twin
+  version: "0.1.0"
+  seed: 42
+
+# ── Data ────────────────────────────────────────────────────────────
+data:
+  root_dir: ./data
+  cache_dir: ./cache
+  cohorts:
+    duke:
+      enabled: true
+      path: ${data.root_dir}/duke_breast_mri
+      split_ratio: [0.7, 0.15, 0.15]
+      primary_task: recurrence
+    tcga_brca:
+      enabled: true
+      path: ${data.root_dir}/tcga_brca
+      primary_task: biology_context
+    cptac_brca:
+      enabled: false
+      path: ${data.root_dir}/cptac_brca
+      primary_task: proteogenomic_context
+    seer_mhos:
+      enabled: false
+      path: ${data.root_dir}/seer_mhos
+      primary_task: longitudinal_hrqol
+    lilac:
+      enabled: false
+      path: ${data.root_dir}/whi_lilac
+      primary_task: survivorship_survey
+    meps_cancer:
+      enabled: true
+      path: ${data.root_dir}/meps_cancer_saq
+      primary_task: life_impact
+    seer_cahps:
+      enabled: false
+      path: ${data.root_dir}/seer_cahps
+      primary_task: care_experience
+    aya_hope:
+      enabled: false
+      path: ${data.root_dir}/aya_hope
+      primary_task: aya_survivorship
+
+# ── Harmonization ──────────────────────────────────────────────────
+harmonization:
+  latent_dim: 64
+  instruments:
+    - sf36
+    - vr12
+    - promis_global
+    - promis_physical
+    - promis_mental
+    - promis_social
+    - pro_ctcae
+    - mhos_adl
+  bridge_pairs:
+    - [sf36, vr12]
+    - [promis_global, sf36]
+    - [promis_physical, mhos_adl]
+  vae_beta: 0.5
+  reconstruction_weight: 1.0
+  alignment_weight: 2.0
+
+# ── Model ──────────────────────────────────────────────────────────
+model:
+  survivor_state_dim: 256
+  time_encoding_dim: 32
+  dropout: 0.15
+
+  disease_encoder:
+    input_dim: 48       # stage, grade, subtype, nodal, biomarker features
+    hidden_dims: [128, 256]
+    use_genomic: true
+    genomic_dim: 512     # gene expression embedding dim
+
+  treatment_encoder:
+    input_dim: 36        # surgery, chemo, RT, endocrine, anti-HER2, timing
+    hidden_dims: [96, 192]
+    temporal: true
+    max_treatment_events: 20
+
+  experience_encoder:
+    input_dim: 80        # HRQOL, ADL, symptoms, social, care, financial
+    hidden_dims: [128, 256]
+    temporal: true
+    max_timepoints: 24   # up to 24 survey timepoints
+
+  imaging_encoder:
+    backbone: resnet50   # or efficientnet_b4, densenet121
+    pretrained: true
+    mri_channels: 4      # DCE-MRI sequences
+    histo_enabled: true
+    histo_backbone: uni   # UNI pathology foundation model
+    patch_size: 256
+    mri_volume_size: [128, 128, 64]
+    feature_dim: 512
+
+  instrument_harmonizer:
+    input_dims:
+      sf36: 36
+      vr12: 12
+      promis_global: 10
+      promis_physical: 20
+      promis_mental: 20
+      promis_social: 15
+      pro_ctcae: 78
+      mhos_adl: 18
+    latent_dim: ${harmonization.latent_dim}
+    encoder_hidden: [128, 96]
+    decoder_hidden: [96, 128]
+
+  world_model:
+    type: neural_ode           # neural_ode | transformer | gru
+    state_dim: ${model.survivor_state_dim}
+    num_subspaces: 9           # recurrence_pressure, cardiac_risk, bone_endocrine,
+                                # lymphatic, neuro_pain, mood_fear, functional,
+                                # social_recovery, uncertainty
+    ode_hidden: 512
+    ode_layers: 3
+    transformer_heads: 8
+    transformer_layers: 4
+    gru_hidden: 384
+
+  heads:
+    recurrence:
+      type: survival           # time-to-event head
+      horizons: [365, 1095, 1825]  # 1yr, 3yr, 5yr in days
+      subtypes: [local, regional, distant]
+      hidden_dim: 128
+    late_effects:
+      type: multi_task_regression
+      domains:
+        - cardiotoxicity
+        - bone_loss
+        - lymphedema
+        - neuropathy_pain
+        - endocrine_sexual
+        - cognitive
+        - fatigue
+        - mood_anxiety
+      hidden_dim: 128
+      severity_levels: 5       # 0-4 CTCAE-like grading
+    qol:
+      type: trajectory_regression
+      domains: [physical, mental, social]
+      horizons: [90, 365, 730, 1825]  # 3mo, 1yr, 2yr, 5yr
+      hidden_dim: 96
+    functional:
+      type: multi_task_regression
+      domains:
+        - adl_capacity
+        - return_to_work
+        - financial_toxicity
+        - employment_status
+      hidden_dim: 96
+    care_plan:
+      type: priority_classifier
+      num_priorities: 12
+      hidden_dim: 64
+
+# ── Training ───────────────────────────────────────────────────────
+training:
+  stages:
+    - name: recurrence_core
+      epochs: 100
+      lr: 1e-4
+      batch_size: 32
+      losses:
+        - {head: recurrence, weight: 1.0, loss: cox_nll}
+      active_encoders: [disease, treatment, imaging]
+      freeze: []
+
+    - name: survivorship_pro_core
+      epochs: 80
+      lr: 5e-5
+      batch_size: 64
+      losses:
+        - {head: qol, weight: 1.0, loss: mse}
+        - {head: late_effects, weight: 0.8, loss: ordinal_ce}
+      active_encoders: [experience, instrument_harmonizer]
+      freeze: []
+
+    - name: care_experience_impact
+      epochs: 60
+      lr: 3e-5
+      batch_size: 64
+      losses:
+        - {head: functional, weight: 1.0, loss: mse}
+      active_encoders: [experience]
+      freeze: []
+
+    - name: instrument_harmonization
+      epochs: 50
+      lr: 1e-4
+      batch_size: 128
+      losses:
+        - {head: harmonizer_vae, weight: 1.0, loss: vae_elbo}
+      active_encoders: [instrument_harmonizer]
+      freeze: []
+
+    - name: joint_world_model
+      epochs: 120
+      lr: 2e-5
+      batch_size: 24
+      losses:
+        - {head: recurrence, weight: 1.0, loss: cox_nll}
+        - {head: late_effects, weight: 0.7, loss: ordinal_ce}
+        - {head: qol, weight: 0.8, loss: mse}
+        - {head: functional, weight: 0.6, loss: mse}
+        - {head: care_plan, weight: 0.3, loss: bce}
+      active_encoders: [disease, treatment, experience, imaging, instrument_harmonizer]
+      freeze: []
+
+    - name: care_plan_finetuning
+      epochs: 30
+      lr: 1e-5
+      batch_size: 32
+      losses:
+        - {head: care_plan, weight: 1.0, loss: bce}
+      active_encoders: all
+      freeze: [disease, treatment, experience, imaging, world_model]
+
+  optimizer: adamw
+  weight_decay: 0.01
+  scheduler: cosine_warmup
+  warmup_steps: 500
+  gradient_clip: 1.0
+  mixed_precision: true
+  ema_decay: 0.999
+
+# ── Evaluation ─────────────────────────────────────────────────────
+evaluation:
+  recurrence:
+    metrics: [time_dependent_auc, concordance_index, brier_score, calibration]
+    bootstrap_samples: 1000
+  late_effects:
+    metrics: [ordinal_accuracy, macro_f1, calibration, domain_auc]
+  qol:
+    metrics: [rmse, mae, r2, trajectory_correlation]
+  functional:
+    metrics: [rmse, mae, binary_auc]   # for return-to-work
+  care_plan:
+    metrics: [precision_at_k, ndcg, coverage]
+  ablations:
+    - no_treatment_timeline
+    - no_pro_history
+    - no_care_experience
+    - no_disease_biology
+    - no_instrument_harmonization
+    - no_imaging
+    - recurrence_only_baseline
+    - independent_domain_baselines
+
+# ── Application ────────────────────────────────────────────────────
+app:
+  host: "0.0.0.0"
+  port: 8050
+  debug: false
+  theme: survivorship_calm     # deep slate + navy + recovery palette
+  tabs:
+    - patient_twin
+    - recovery_arc
+    - side_effect_atlas
+    - quality_of_life
+    - care_plan
+    - cohort_ops

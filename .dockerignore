@@ -1,0 +1,44 @@
+# Byte-compiled
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Distribution
+dist/
+build/
+*.egg-info/
+
+# Data & models (large files)
+checkpoints/
+*.pt
+*.pth
+*.onnx
+data/
+synthetic_cohort/
+
+# Logs
+logs/
+experiment_logs/
+*.log
+mlruns/
+wandb/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test output
+.coverage
+htmlcov/
+.pytest_cache/

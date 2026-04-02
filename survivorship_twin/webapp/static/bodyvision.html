@@ -1,0 +1,685 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Body Scanner | SurvivorshipTwin</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#F8F9FA;--card:#FFFFFF;--border:#E2E8F0;--black:#111827;--muted:#6B7280;--blue:#2563EB;--green:#059669;--red:#DC2626;--amber:#D97706;--purple:#7C3AED;--teal:#0D9488;--indigo:#4F46E5;--pink:#DB2777;--shadow:0 1px 3px rgba(0,0,0,0.04)}
+body{background:var(--bg);color:var(--black);font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;overflow-x:hidden}
+.scanner-container{display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:32px 40px}
+h1{font-size:1.5rem;font-weight:800;color:var(--black);letter-spacing:-0.02em;margin-bottom:4px}
+.subtitle{color:var(--muted);font-size:.8rem;margin-bottom:24px;font-weight:500}
+
+/* Camera + Canvas */
+.scan-viewport{position:relative;width:640px;height:480px;border-radius:8px;overflow:hidden;border:1px solid var(--border);background:#000;box-shadow:var(--shadow)}
+video,#overlay{position:absolute;top:0;left:0;width:100%;height:100%}
+video{transform:scaleX(-1)}
+#overlay{transform:scaleX(-1);pointer-events:none;z-index:2}
+
+/* Scan ring overlay */
+.scan-ring{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:340px;height:420px;border-radius:50%;border:2px solid var(--blue);opacity:0;z-index:3;pointer-events:none;transition:opacity .5s}
+.scan-ring.active{opacity:.6;animation:scanPulse 2s infinite}
+@keyframes scanPulse{0%,100%{box-shadow:0 0 20px rgba(37,99,235,.15),inset 0 0 20px rgba(37,99,235,.05)}50%{box-shadow:0 0 40px rgba(37,99,235,.25),inset 0 0 40px rgba(37,99,235,.08)}}
+
+/* Scan line */
+.scan-line{position:absolute;left:0;width:100%;height:2px;background:linear-gradient(90deg,transparent,var(--blue),transparent);z-index:4;pointer-events:none;opacity:0}
+.scan-line.active{opacity:.7;animation:scanLine 3s linear infinite}
+@keyframes scanLine{0%{top:5%}100%{top:95%}}
+
+/* Stats bar */
+.stats-bar{display:flex;gap:24px;width:640px;margin-top:12px;justify-content:center}
+.stat{text-align:center;padding:8px 16px;background:var(--card);border:1px solid var(--border);border-radius:6px;box-shadow:var(--shadow)}
+.stat-val{font-size:.95rem;font-weight:700;color:var(--blue)}
+.stat-lbl{font-size:.65rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:2px}
+
+/* Phase indicator */
+.phase-bar{width:640px;margin-top:16px;background:var(--card);border-radius:8px;padding:20px 24px;border:1px solid var(--border);box-shadow:var(--shadow)}
+.phase-progress{height:4px;background:#F1F5F9;border-radius:2px;margin-bottom:12px;overflow:hidden}
+.phase-progress-fill{height:100%;background:var(--blue);border-radius:2px;transition:width .3s;width:0}
+.phase-segments{display:flex;gap:3px;margin-bottom:14px}
+.phase-seg{flex:1;height:3px;border-radius:2px;background:#F1F5F9;transition:background .3s}
+.phase-seg.done{background:var(--green)}
+.phase-seg.active{background:var(--blue);animation:segPulse 1s infinite}
+@keyframes segPulse{0%,100%{opacity:1}50%{opacity:.4}}
+.phase-info{text-align:center}
+.phase-name{font-size:.95rem;font-weight:700;color:var(--black);margin-bottom:4px}
+.phase-instruction{color:var(--black);font-size:.85rem;font-weight:500;margin-bottom:4px}
+.phase-detail{color:var(--muted);font-size:.75rem}
+.phase-timer{font-size:1.8rem;font-weight:800;color:var(--black);font-variant-numeric:tabular-nums;margin-bottom:4px}
+
+/* Controls */
+.controls{display:flex;gap:12px;margin-top:16px;width:640px}
+.btn{flex:1;padding:12px;border:none;border-radius:6px;font-family:inherit;font-size:.875rem;font-weight:600;cursor:pointer;transition:all .15s}
+.btn-start{background:var(--black);color:#fff}
+.btn-start:hover{background:#1F2937;box-shadow:0 2px 8px rgba(17,24,39,.15)}
+.btn-stop{background:#FEF2F2;color:var(--red);border:1px solid #FECACA}
+.btn-stop:hover{background:#FEE2E2}
+.btn:disabled{opacity:.35;pointer-events:none}
+
+/* Report */
+.report{width:640px;margin-top:24px;display:none}
+.report.show{display:block}
+.report-header{background:var(--card);border-radius:8px;padding:24px;border:1px solid var(--border);margin-bottom:16px;text-align:center;box-shadow:var(--shadow)}
+.overall-score{font-size:3.5rem;font-weight:800;margin:8px 0}
+.score-low{color:var(--green)}.score-moderate{color:var(--amber)}.score-elevated{color:var(--red)}.score-high{color:var(--red)}
+.risk-badge{display:inline-block;padding:4px 14px;border-radius:4px;font-weight:600;font-size:.8rem}
+.risk-low{background:#ECFDF5;color:var(--green)}.risk-moderate{background:#FFFBEB;color:var(--amber)}
+.risk-elevated{background:#FEF2F2;color:var(--red)}.risk-high{background:#FEE2E2;color:var(--red)}
+
+.report-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.report-card{background:var(--card);border-radius:8px;padding:16px 20px;border:1px solid var(--border);box-shadow:var(--shadow)}
+.rc-title{font-size:.7rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.rc-title .icon{font-size:1rem}
+.rc-metric{display:flex;justify-content:space-between;padding:5px 0;font-size:.8rem;border-bottom:1px solid var(--border)}
+.rc-metric:last-child{border-bottom:none}
+.rc-metric .label{color:var(--muted)}.rc-metric .val{font-weight:600}
+.val-ok{color:var(--green)}.val-warn{color:var(--amber)}.val-danger{color:var(--red)}
+
+.flags-section,.recs-section{background:var(--card);border-radius:8px;padding:16px 20px;margin-top:12px;border:1px solid var(--border);box-shadow:var(--shadow)}
+.flag-chip{display:inline-block;padding:2px 8px;border-radius:4px;font-size:.7rem;font-weight:600;margin:3px;background:#FFFBEB;color:var(--amber)}
+.rec-item{padding:8px 0;font-size:.8rem;color:var(--black);border-bottom:1px solid var(--border);display:flex;gap:8px}
+.rec-item:last-child{border-bottom:none}
+.rec-item::before{content:"\25B6";color:var(--blue);font-size:.65rem;margin-top:3px}
+
+@media(max-width:680px){
+.scan-viewport,.phase-bar,.controls,.report,.stats-bar{width:100%}
+.scan-viewport{height:auto;aspect-ratio:4/3}
+.report-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="scanner-container">
+<h1>Body Scanner</h1>
+<p class="subtitle">7-Phase Clinical Assessment &bull; 50 Second Protocol &bull; AI-Powered Computer Vision</p>
+
+<div class="scan-viewport">
+<video id="cam" autoplay playsinline></video>
+<canvas id="overlay"></canvas>
+<div class="scan-ring" id="scanRing"></div>
+<div class="scan-line" id="scanLine"></div>
+</div>
+
+<div class="stats-bar" id="statsBar">
+<div class="stat"><div class="stat-val" id="statFps">0</div><div class="stat-lbl">FPS</div></div>
+<div class="stat"><div class="stat-val" id="statFrames">0</div><div class="stat-lbl">FRAMES</div></div>
+<div class="stat"><div class="stat-val" id="statPhase">--</div><div class="stat-lbl">PHASE</div></div>
+<div class="stat"><div class="stat-val" id="statLandmarks">0</div><div class="stat-lbl">LANDMARKS</div></div>
+</div>
+
+<div class="phase-bar" id="phaseBar">
+<div class="phase-progress"><div class="phase-progress-fill" id="progressFill"></div></div>
+<div class="phase-segments" id="phaseSegments"></div>
+<div class="phase-info">
+<div class="phase-timer" id="phaseTimer">50.0</div>
+<div class="phase-name" id="phaseName">Ready to Scan</div>
+<div class="phase-instruction" id="phaseInstruction">Click "Start Scan" and stand in front of camera</div>
+<div class="phase-detail" id="phaseDetail">Full body visible, 1.5-2m from camera</div>
+</div>
+</div>
+
+<div class="controls">
+<button class="btn btn-start" id="btnStart">Start 50s Body Scan</button>
+<button class="btn btn-stop" id="btnStop" disabled>Stop</button>
+</div>
+
+<div class="report" id="report"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js" crossorigin="anonymous"></script>
+<script>
+// Protocol phases
+const PHASES=[
+{id:"posture",name:"Static Posture",start:0,end:7,instruction:"Stand still, arms relaxed at sides",detail:"Analysing spinal alignment, shoulder symmetry, head posture, pelvic tilt",color:"#2563EB"},
+{id:"lymphedema",name:"Lymphedema Screen",start:7,end:15,instruction:"Raise both arms out to sides (T-pose)",detail:"Measuring bilateral arm segments for lymphedema screening at 3 levels",color:"#0D9488"},
+{id:"rom",name:"Range of Motion",start:15,end:27,instruction:"Raise arms overhead, then bend elbows and knees",detail:"Testing 12 joint ranges across 6 bilateral pairs",color:"#7C3AED"},
+{id:"respiratory",name:"Respiratory Assessment",start:27,end:33,instruction:"Take 3 deep breaths \u2014 inhale fully, exhale fully",detail:"Tracking chest expansion, breathing rate, synchrony",color:"#D97706"},
+{id:"balance",name:"Balance & Fall Risk",start:33,end:40,instruction:"Stand on one leg \u2014 lift right foot",detail:"Measuring sway, single-leg stance, fall risk",color:"#059669"},
+{id:"neuropathy",name:"Neuropathy & Tremor",start:40,end:46,instruction:"Extend arms, then touch nose with alternating fingers",detail:"Screening tremor, dysmetria, CIPN signs",color:"#DC2626"},
+{id:"composition",name:"Body Composition",start:46,end:50,instruction:"Stand still for final capture",detail:"Estimating proportions, sarcopenia risk, fatigue",color:"#111827"}
+];
+
+const video=document.getElementById("cam");
+const canvas=document.getElementById("overlay");
+const ctx=canvas.getContext("2d");
+let scanning=false, startTime=0, scanData={}, frameCount=0, lastFpsTime=0, fpsCounter=0, currentFps=0;
+
+// Build phase segments
+const segContainer=document.getElementById("phaseSegments");
+PHASES.forEach((_,i)=>{const d=document.createElement("div");d.className="phase-seg";d.id=`seg${i}`;segContainer.appendChild(d)});
+
+// Scanner state
+function resetScanData(){
+scanData={};PHASES.forEach(p=>scanData[p.id]=[]);frameCount=0;
+}
+
+// MediaPipe Pose
+const pose=new Pose({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${f}`});
+pose.setOptions({modelComplexity:1,smoothLandmarks:true,enableSegmentation:false,minDetectionConfidence:0.6,minTrackingConfidence:0.5});
+pose.onResults(onResults);
+
+async function startCamera(){
+try{
+const stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:"user"}});
+video.srcObject=stream;
+await new Promise(r=>{video.onloadedmetadata=()=>{video.play();r()}});
+canvas.width=640;canvas.height=480;
+let busy=false;
+async function tick(){
+if(!busy&&video.readyState>=2){busy=true;try{await pose.send({image:video})}catch(e){}busy=false}
+requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+}catch(err){
+console.error("Camera access failed:",err);
+document.getElementById("phaseName").textContent="Camera Access Denied";
+document.getElementById("phaseInstruction").textContent=err.name==="NotAllowedError"?"Please allow camera access and reload the page":"Camera error: "+err.message;
+document.getElementById("phaseDetail").textContent="If embedded in dashboard, try opening directly: "+location.href;
+document.getElementById("btnStart").disabled=true;
+}
+}
+
+function onResults(results){
+ctx.clearRect(0,0,640,480);
+if(!results.poseLandmarks)return;
+const lm=results.poseLandmarks;
+document.getElementById("statLandmarks").textContent=lm.length;
+
+// FPS
+fpsCounter++;
+const now=performance.now();
+if(now-lastFpsTime>=1000){currentFps=fpsCounter;fpsCounter=0;lastFpsTime=now;document.getElementById("statFps").textContent=currentFps}
+
+// Draw skeleton with phase-specific coloring
+const phase=getCurrentPhase();
+const color=phase?phase.color:"#2563EB";
+drawSkeleton(lm,color);
+drawLandmarks(lm,color);
+
+if(!scanning)return;
+frameCount++;
+document.getElementById("statFrames").textContent=frameCount;
+
+const elapsed=(performance.now()-startTime)/1000;
+const remaining=Math.max(0,50-elapsed);
+document.getElementById("phaseTimer").textContent=remaining.toFixed(1);
+document.getElementById("progressFill").style.width=`${(elapsed/50)*100}%`;
+
+// Route frame to correct phase
+const lmArr=lm.map(l=>({x:l.x,y:l.y,z:l.z,visibility:l.visibility}));
+if(phase){
+scanData[phase.id].push(lmArr);
+document.getElementById("statPhase").textContent=phase.name.split(" ")[0];
+document.getElementById("phaseName").textContent=phase.name;
+document.getElementById("phaseInstruction").textContent=phase.instruction;
+document.getElementById("phaseDetail").textContent=phase.detail;
+
+// Update segments
+PHASES.forEach((p,i)=>{
+const seg=document.getElementById(`seg${i}`);
+if(elapsed>=p.end)seg.className="phase-seg done";
+else if(elapsed>=p.start)seg.className="phase-seg active";
+else seg.className="phase-seg";
+});
+
+// Draw phase-specific guides
+drawPhaseGuides(phase,lm,elapsed);
+}
+
+if(elapsed>=50){stopScan();generateReport()}
+}
+
+function getCurrentPhase(){
+if(!scanning)return null;
+const elapsed=(performance.now()-startTime)/1000;
+return PHASES.find(p=>elapsed>=p.start&&elapsed<p.end)||null;
+}
+
+// Skeleton drawing
+const CONNECTIONS=[[11,13],[13,15],[12,14],[14,16],[11,12],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[15,17],[15,19],[15,21],[16,18],[16,20],[16,22],[0,1],[1,2],[2,3],[3,7],[0,4],[4,5],[5,6],[6,8],[9,10],[27,29],[29,31],[28,30],[30,32]];
+
+function drawSkeleton(lm,color){
+ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.globalAlpha=0.7;
+CONNECTIONS.forEach(([a,b])=>{
+if(lm[a].visibility>0.5&&lm[b].visibility>0.5){
+ctx.beginPath();ctx.moveTo(lm[a].x*640,lm[a].y*480);ctx.lineTo(lm[b].x*640,lm[b].y*480);ctx.stroke();
+}});
+ctx.globalAlpha=1.0;
+}
+
+function drawLandmarks(lm,color){
+lm.forEach((l,i)=>{
+if(l.visibility<0.5)return;
+ctx.beginPath();ctx.arc(l.x*640,l.y*480,4,0,Math.PI*2);
+ctx.fillStyle=color;ctx.fill();
+ctx.strokeStyle="rgba(0,0,0,0.5)";ctx.lineWidth=1;ctx.stroke();
+});
+}
+
+function drawPhaseGuides(phase,lm,elapsed){
+ctx.save();ctx.globalAlpha=0.6;
+if(phase.id==="posture"){
+// Draw vertical plumb line
+const midSh={x:(lm[11].x+lm[12].x)/2*640,y:(lm[11].y+lm[12].y)/2*480};
+ctx.setLineDash([5,5]);ctx.strokeStyle="#2563EB";ctx.lineWidth=1;
+ctx.beginPath();ctx.moveTo(midSh.x,0);ctx.lineTo(midSh.x,480);ctx.stroke();
+ctx.setLineDash([]);
+}else if(phase.id==="lymphedema"){
+// Highlight arms with measurement markers
+[{s:11,e:13,w:15},{s:12,e:14,w:16}].forEach(({s,e,w})=>{
+if(lm[s].visibility>0.5&&lm[e].visibility>0.5){
+ctx.strokeStyle="#0D9488";ctx.lineWidth=4;
+ctx.beginPath();ctx.moveTo(lm[s].x*640,lm[s].y*480);ctx.lineTo(lm[e].x*640,lm[e].y*480);ctx.lineTo(lm[w].x*640,lm[w].y*480);ctx.stroke();
+}});
+}else if(phase.id==="balance"){
+// Draw CoP circle
+const midAnk={x:(lm[27].x+lm[28].x)/2*640,y:(lm[27].y+lm[28].y)/2*480};
+ctx.strokeStyle="#059669";ctx.lineWidth=2;
+ctx.beginPath();ctx.arc(midAnk.x,midAnk.y,30,0,Math.PI*2);ctx.stroke();
+}else if(phase.id==="neuropathy"){
+// Draw target at nose
+ctx.strokeStyle="#DC2626";ctx.lineWidth=2;
+ctx.beginPath();ctx.arc(lm[0].x*640,lm[0].y*480,20,0,Math.PI*2);ctx.stroke();
+ctx.beginPath();ctx.arc(lm[0].x*640,lm[0].y*480,10,0,Math.PI*2);ctx.stroke();
+}
+ctx.restore();
+}
+
+// Controls
+document.getElementById("btnStart").onclick=()=>{
+scanning=true;startTime=performance.now();resetScanData();
+document.getElementById("btnStart").disabled=true;document.getElementById("btnStop").disabled=false;
+document.getElementById("scanRing").classList.add("active");document.getElementById("scanLine").classList.add("active");
+document.getElementById("report").classList.remove("show");
+};
+document.getElementById("btnStop").onclick=()=>{stopScan();if(frameCount>30)generateReport()};
+
+function stopScan(){
+scanning=false;
+document.getElementById("btnStart").disabled=false;document.getElementById("btnStop").disabled=true;
+document.getElementById("scanRing").classList.remove("active");document.getElementById("scanLine").classList.remove("active");
+}
+
+// Client-side analysis (mirrors the Python backend but runs in browser)
+function generateReport(){
+const report={scan_duration_s:50,total_frames:frameCount,phases_completed:[],overall_score:0,risk_tier:"low",flags:[],recommendations:[]};
+const scores=[];
+
+// Phase 1: Posture
+const pf=scanData.posture;
+if(pf.length>=5){
+report.phases_completed.push("posture");
+const posture=analyzePosture(pf);
+report.posture=posture;
+scores.push(posture.score);
+posture.issues.forEach(i=>report.flags.push(i));
+}
+
+// Phase 2: Lymphedema
+const lf=scanData.lymphedema;
+if(lf.length>=5){
+report.phases_completed.push("lymphedema");
+const lymph=analyzeLymphedema(lf);
+report.lymphedema=lymph;
+if(lymph.risk_level!=="insufficient_data"){
+scores.push(Math.max(0,100-lymph.overall_asymmetry_pct*5));
+if(["elevated","high"].includes(lymph.risk_level))report.flags.push("lymphedema_"+lymph.risk_level);
+}
+}
+
+// Phase 3: ROM
+const rf=scanData.rom;
+if(rf.length>=5){
+report.phases_completed.push("rom");
+const rom=analyzeROM(rf);
+report.rom=rom;
+const rs=rom.map(r=>Math.min(100,r.peak/(r.normal_max||1)*100));
+if(rs.length)scores.push(rs.reduce((a,b)=>a+b)/rs.length);
+rom.filter(r=>r.frozen_shoulder).forEach(r=>report.flags.push("frozen_shoulder_"+r.side));
+}
+
+// Phase 4: Respiratory
+const respf=scanData.respiratory;
+if(respf.length>=10){
+report.phases_completed.push("respiratory");
+const resp=analyzeRespiratory(respf);
+report.respiratory=resp;
+let rs2=Math.min(100,resp.synchrony_score);
+if(resp.chest_excursion_pct>3)rs2=Math.min(rs2+20,100);
+scores.push(rs2);
+resp.issues.forEach(i=>report.flags.push(i));
+}
+
+// Phase 5: Balance
+const bf=scanData.balance;
+if(bf.length>=10){
+report.phases_completed.push("balance");
+const bal=analyzeBalance(bf);
+report.balance=bal;
+scores.push(bal.berg_score*25);
+bal.issues.forEach(i=>report.flags.push(i));
+}
+
+// Phase 6: Neuropathy
+const nf=scanData.neuropathy;
+if(nf.length>=10){
+report.phases_completed.push("neuropathy");
+const neuro=analyzeNeuropathy(nf);
+report.neuropathy=neuro;
+scores.push(Math.max(0,100-neuro.cipn_score*25));
+neuro.issues.forEach(i=>report.flags.push(i));
+}
+
+// Phase 7: Composition
+const cf=scanData.composition;
+if(cf.length>=5){
+report.phases_completed.push("composition");
+const comp=analyzeComposition(cf);
+const fat=analyzeFatigue(cf);
+report.composition=comp;report.fatigue=fat;
+scores.push(comp.body_symmetry_score);
+if(comp.sarcopenia_risk!=="normal")report.flags.push("sarcopenia_"+comp.sarcopenia_risk);
+scores.push(Math.max(0,100-fat.fatigue_score*10));
+fat.indicators.forEach(i=>report.flags.push(i));
+}
+
+// Overall
+report.flags=[...new Set(report.flags)];
+report.overall_score=scores.length?Math.round(scores.reduce((a,b)=>a+b)/scores.length*10)/10:0;
+report.risk_tier=report.overall_score>=80?"low":report.overall_score>=60?"moderate":report.overall_score>=40?"elevated":"high";
+report.recommendations=generateRecs(report);
+
+renderReport(report);
+}
+
+// --- Analysis functions (client-side mirrors of Python engine) ---
+
+function dist(a,b){return Math.sqrt((a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2)}
+function mid(a,b){return{x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2}}
+function angle3(a,b,c){
+const ba={x:a.x-b.x,y:a.y-b.y,z:a.z-b.z},bc={x:c.x-b.x,y:c.y-b.y,z:c.z-b.z};
+const dot=ba.x*bc.x+ba.y*bc.y+ba.z*bc.z;
+const m1=Math.sqrt(ba.x**2+ba.y**2+ba.z**2)||1e-9,m2=Math.sqrt(bc.x**2+bc.y**2+bc.z**2)||1e-9;
+return Math.acos(Math.max(-1,Math.min(1,dot/(m1*m2))))*180/Math.PI;
+}
+function mean(arr){return arr.length?arr.reduce((a,b)=>a+b)/arr.length:0}
+function stdev(arr){if(arr.length<2)return 0;const m=mean(arr);return Math.sqrt(arr.reduce((s,v)=>s+(v-m)**2,0)/(arr.length-1))}
+
+function analyzePosture(frames){
+const hf=[],sd=[],sp=[],tl=[],po=[],pt=[];
+frames.forEach(f=>{
+if(f.length<33)return;
+const msh=mid(f[11],f[12]),mear=mid(f[7],f[8]);
+const dx=mear.x-msh.x,dy=msh.y-mear.y||1e-9;
+hf.push(Math.abs(Math.atan2(dx,dy)*180/Math.PI));
+const sw=dist(f[11],f[12])||1e-9;
+sd.push((f[11].y-f[12].y)/sw*100);
+const lp=angle3(f[7],f[11],f[23]),rp=angle3(f[8],f[12],f[24]);
+sp.push((lp+rp)/2);
+const mhip=mid(f[23],f[24]);
+const tdx=msh.x-mhip.x,tdy=mhip.y-msh.y||1e-9;
+tl.push(Math.atan2(tdx,tdy)*180/Math.PI);
+const hw=dist(f[23],f[24])||1e-9;
+po.push((f[23].y-f[24].y)/hw*100);
+const mk=mid(f[25],f[26]);
+pt.push(Math.atan2(mhip.x-mk.x,(mk.y-mhip.y)||1e-9)*180/Math.PI);
+});
+if(!hf.length)return{head_forward_angle:0,shoulder_level_diff:0,trunk_lean:0,score:100,issues:[]};
+const mhf=mean(hf),msd=mean(sd),msp=mean(sp),mtl=mean(tl),mpo=mean(po),mpt=mean(pt);
+const issues=[];
+if(mhf>15)issues.push("forward_head_posture");
+if(Math.abs(msd)>5)issues.push("uneven_shoulders");
+if(msp<140)issues.push("rounded_shoulders");
+if(Math.abs(mtl)>5)issues.push("lateral_trunk_lean");
+if(Math.abs(mpo)>5)issues.push("pelvic_obliquity");
+const pen=Math.min(mhf,45)/45*18+Math.min(Math.abs(msd),20)/20*15+Math.max(0,160-msp)/40*12+Math.min(Math.abs(mtl),20)/20*15+Math.min(Math.abs(mpo),15)/15*12+Math.min(Math.abs(mpt),15)/15*12;
+return{head_forward_angle:+mhf.toFixed(1),shoulder_level_diff:+msd.toFixed(2),shoulder_protraction:+msp.toFixed(1),trunk_lean:+mtl.toFixed(1),pelvic_obliquity:+mpo.toFixed(2),pelvic_tilt:+mpt.toFixed(1),score:+Math.max(0,100-pen).toFixed(1),issues};
+}
+
+function analyzeLymphedema(frames){
+const ua=[],fa=[],ha=[];
+frames.forEach(f=>{
+if(f.length<33)return;
+ua.push([dist(f[11],f[13]),dist(f[12],f[14])]);
+fa.push([dist(f[13],f[15]),dist(f[14],f[16])]);
+ha.push([dist(f[15],f[19]),dist(f[16],f[20])]);
+});
+if(!ua.length)return{segments:[],overall_asymmetry_pct:0,risk_level:"insufficient_data"};
+const segs=[{n:"upper_arm",d:ua},{n:"forearm",d:fa},{n:"hand",d:ha}];
+let tl=0,tr=0;const segments=[];
+segs.forEach(({n,d})=>{
+const la=mean(d.map(v=>v[0])),ra=mean(d.map(v=>v[1]));
+tl+=la;tr+=ra;const avg=(la+ra)/2||1e-9;
+const asym=Math.abs(la-ra)/avg*100;
+const flag=asym>=15?"high":asym>=10?"elevated":asym>=5?"watch":"normal";
+segments.push({name:n,left:+la.toFixed(5),right:+ra.toFixed(5),asymmetry_pct:+asym.toFixed(2),flag});
+});
+const avg2=(tl+tr)/2||1e-9,oa=Math.abs(tl-tr)/avg2*100;
+const isl=oa>=20?3:oa>=10?2:oa>=5?1:0;
+const risk=oa>=15?"high":oa>=10?"elevated":oa>=5?"watch":"normal";
+const affected=oa>=5?(tl>tr?"left":"right"):null;
+return{segments,total_left:+tl.toFixed(5),total_right:+tr.toFixed(5),overall_asymmetry_pct:+oa.toFixed(2),isl_stage:isl,risk_level:risk,affected_side:affected};
+}
+
+function analyzeROM(frames){
+const cfgs=[
+["shoulder_flexion","left",23,11,13],["shoulder_flexion","right",24,12,14],
+["shoulder_abduction","left",12,11,13],["shoulder_abduction","right",11,12,14],
+["elbow_flexion","left",11,13,15],["elbow_flexion","right",12,14,16],
+["hip_flexion","left",11,23,25],["hip_flexion","right",12,24,26],
+["knee_flexion","left",23,25,27],["knee_flexion","right",24,26,28]
+];
+const norms={shoulder_flexion:180,shoulder_abduction:180,elbow_flexion:150,hip_flexion:125,knee_flexion:140};
+const trajs={};cfgs.forEach(([j,s])=>trajs[s+"_"+j]=[]);
+frames.forEach(f=>{if(f.length<33)return;cfgs.forEach(([j,s,a,b,c])=>trajs[s+"_"+j].push(angle3(f[a],f[b],f[c])))});
+return cfgs.map(([j,s])=>{const t=trajs[s+"_"+j];if(!t.length)return null;
+const peak=Math.max(...t),cur=t[t.length-1],nm=norms[j]||180,def=Math.max(0,nm-peak);
+const st=peak>=nm*0.85?"normal":peak>=nm*0.6?"limited":"severely_limited";
+let vel=0;if(t.length>=2){const d=[];for(let i=1;i<t.length;i++)d.push(Math.abs(t[i]-t[i-1]));vel=mean(d)*30}
+return{joint:j,side:s,angle:+cur.toFixed(1),peak:+peak.toFixed(1),normal_max:nm,status:st,deficit:+def.toFixed(1),velocity:+vel.toFixed(1),frozen_shoulder:j.includes("shoulder")&&peak<100&&vel<15};
+}).filter(Boolean);
+}
+
+function analyzeRespiratory(frames){
+const cw=[],aw=[];
+frames.forEach(f=>{if(f.length<33)return;cw.push(dist(f[11],f[12]));aw.push(dist(f[23],f[24]))});
+if(cw.length<20)return{breathing_rate_bpm:0,chest_excursion_pct:0,synchrony_score:100,issues:["insufficient_data"]};
+const cAvg=mean(cw),cExc=(Math.max(...cw)-Math.min(...cw))/cAvg*100;
+const aAvg=mean(aw),aExc=(Math.max(...aw)-Math.min(...aw))/aAvg*100;
+const det=cw.map(v=>v-cAvg);let cross=0;for(let i=1;i<det.length;i++)if(det[i-1]*det[i]<0)cross++;
+const dur=cw.length/30,bpm=dur>0?(cross/2)/(dur/60):0;
+let sync=50;if(cw.length>=10){
+const aDet=aw.map(v=>v-aAvg);
+let cov=0;for(let i=0;i<cw.length;i++)cov+=det[i]*aDet[i];cov/=cw.length;
+const sc=Math.sqrt(det.reduce((s,v)=>s+v*v,0)/det.length)||1e-9;
+const sa=Math.sqrt(aDet.reduce((s,v)=>s+v*v,0)/aDet.length)||1e-9;
+sync=Math.max(0,Math.min(1,cov/(sc*sa))*100);
+}
+const issues=[];if(bpm>20)issues.push("tachypnea");if(bpm>0&&bpm<8)issues.push("bradypnea");
+if(cExc<2)issues.push("reduced_chest_expansion");if(sync<40)issues.push("paradoxical_breathing");
+return{breathing_rate_bpm:+bpm.toFixed(1),chest_excursion_pct:+cExc.toFixed(2),abdomen_excursion_pct:+aExc.toFixed(2),synchrony_score:+sync.toFixed(1),issues};
+}
+
+function analyzeBalance(frames){
+const cx=[],cy=[];let ol=0,tot=0;
+frames.forEach(f=>{if(f.length<33)return;tot++;const ma=mid(f[27],f[28]);cx.push(ma.x);cy.push(ma.y);
+if(Math.abs(f[27].y-f[28].y)>0.08)ol++});
+if(!cx.length)return{sway_area_cm2:0,berg_score:4,fall_risk:"insufficient_data",issues:[]};
+const ml=stdev(cx)*100,ap=stdev(cy)*100,area=Math.PI*ml*ap*2.4477;
+let tp=0;for(let i=1;i<cx.length;i++)tp+=dist({x:cx[i],y:cy[i],z:0},{x:cx[i-1],y:cy[i-1],z:0});
+const dur=tot/30||1,vel=tp*100/dur,slt=ol/30;
+let berg;if(area<2&&slt>=5)berg=4;else if(area<5&&slt>=3)berg=3;else if(area<10)berg=2;else if(area<20)berg=1;else berg=0;
+const fr=berg>=3?"low":berg>=2?"moderate":"high";
+const issues=[];if(ml>3)issues.push("excessive_lateral_sway");if(ap>3)issues.push("excessive_forward_sway");
+if(slt<3&&tot>60)issues.push("poor_single_leg_stance");
+return{sway_area_cm2:+area.toFixed(2),ml_sway_cm:+ml.toFixed(2),ap_sway_cm:+ap.toFixed(2),sway_velocity:+vel.toFixed(2),single_leg_time_s:+slt.toFixed(1),berg_score:berg,fall_risk:fr,issues};
+}
+
+function analyzeNeuropathy(frames){
+const lp=[],rp=[],ndl=[],ndr=[];
+frames.forEach(f=>{if(f.length<33)return;lp.push(f[15]);rp.push(f[16]);ndl.push(dist(f[19],f[0]));ndr.push(dist(f[20],f[0]))});
+let la=0,ra=0,lf=0,rf=0;
+if(lp.length>=5){
+const ld=[];for(let i=1;i<lp.length;i++)ld.push(dist(lp[i],lp[i-1]));la=mean(ld);
+const mx=mean(lp.map(p=>p.x)),det=lp.map(p=>p.x-mx);let cr=0;for(let i=1;i<det.length;i++)if(det[i-1]*det[i]<0)cr++;
+lf=(cr/2)/(lp.length/30);
+const rd2=[];for(let i=1;i<rp.length;i++)rd2.push(dist(rp[i],rp[i-1]));ra=mean(rd2);
+const mx2=mean(rp.map(p=>p.x)),det2=rp.map(p=>p.x-mx2);let cr2=0;for(let i=1;i<det2.length;i++)if(det2[i-1]*det2[i]<0)cr2++;
+rf=(cr2/2)/(rp.length/30);
+}
+const avgA=(la+ra)/2||1e-9,asym=Math.abs(la-ra)/avgA*100;
+const resting=(la>0.003||ra>0.003)&&Math.max(lf,rf)>3;
+const intention=(la>0.005||ra>0.005)&&Math.max(lf,rf)<5;
+let ls=50,rs=50;
+if(lp.length>=5){ls=Math.max(0,100-(stdev(lp.map(p=>p.x))+stdev(lp.map(p=>p.y)))*2000);
+rs=Math.max(0,100-(stdev(rp.map(p=>p.x))+stdev(rp.map(p=>p.y)))*2000)}
+let ftn=50,dys=false;if(ndl.length){const am=(Math.min(...ndl)+Math.min(...ndr))/2;ftn=Math.max(0,100-am*500);if(am>0.15)dys=true}
+const comp=(ls+rs)/2;let cipn;if(comp>80&&!dys&&la<0.002)cipn=0;else if(comp>60)cipn=1;else if(comp>40)cipn=2;else if(comp>20)cipn=3;else cipn=4;
+const issues=[];if(resting)issues.push("resting_tremor");if(intention)issues.push("intention_tremor");
+if(dys)issues.push("dysmetria");if(cipn>=2)issues.push("cipn_grade_"+cipn);
+return{tremor:{left_amplitude:+la.toFixed(5),right_amplitude:+ra.toFixed(5),asymmetry_pct:+asym.toFixed(1),resting,intention},
+finger_to_nose_accuracy:+ftn.toFixed(1),hand_steadiness_left:+ls.toFixed(1),hand_steadiness_right:+rs.toFixed(1),cipn_score:cipn,dysmetria:dys,issues};
+}
+
+function analyzeComposition(frames){
+const whr=[],shr=[],mac=[],sym=[];
+frames.forEach(f=>{if(f.length<33)return;
+const sw=dist(f[11],f[12]),hw=dist(f[23],f[24]);
+whr.push(((hw+sw)/2)/(hw||1e-9));shr.push(sw/(hw||1e-9));
+mac.push((dist(f[11],f[13])+dist(f[12],f[14]))/2);
+const la=dist(f[11],f[13])+dist(f[13],f[15]),ra=dist(f[12],f[14])+dist(f[14],f[16]);
+const ll=dist(f[23],f[25])+dist(f[25],f[27]),rl=dist(f[24],f[26])+dist(f[26],f[28]);
+const as2=Math.min(la,ra)/(Math.max(la,ra)||1e-9)*100;
+const ls2=Math.min(ll,rl)/(Math.max(ll,rl)||1e-9)*100;
+sym.push((as2+ls2)/2)});
+if(!whr.length)return{waist_hip_ratio:0,sarcopenia_risk:"insufficient_data",body_symmetry_score:0};
+const mw=mean(whr),ms=mean(shr),mm=mean(mac),msym=mean(sym);
+const sarc=ms<1.2&&mm<0.12?"probable":ms<1.4?"at_risk":"normal";
+return{waist_hip_ratio:+mw.toFixed(3),shoulder_hip_ratio:+ms.toFixed(3),sarcopenia_risk:sarc,body_symmetry_score:+msym.toFixed(1)};
+}
+
+function analyzeFatigue(frames){
+const ht=[],ear=[],fs=[];
+frames.forEach(f=>{if(f.length<33)return;
+const msh=mid(f[11],f[12]),dy=msh.y-f[0].y||1e-9,dx=f[0].x-msh.x;
+ht.push(Math.abs(Math.atan2(dx,dy)*180/Math.PI));
+const leh=dist(f[1],f[3]),reh=dist(f[4],f[6]);
+const lev=Math.abs(f[2].y-f[7].y)*0.3,rev=Math.abs(f[5].y-f[8].y)*0.3;
+ear.push((lev/(leh||1e-9)+rev/(reh||1e-9))/2);
+const ld=dist(f[0],f[7]),rd=dist(f[0],f[8]);
+fs.push(Math.min(ld,rd)/(Math.max(ld,rd)||1e-9)*100)});
+if(!ht.length)return{fatigue_score:0,indicators:[]};
+const mt=mean(ht),me=mean(ear),mf=mean(fs);
+let score=0;const inds=[];
+if(mt>10){score+=2;inds.push("head_droop")}
+if(me<0.15){score+=2;inds.push("eyelid_droop")}
+if(mf<85){score+=1;inds.push("facial_asymmetry")}
+if(mt>5){score+=1;inds.push("head_tilt")}
+return{fatigue_score:Math.min(10,score),indicators:inds};
+}
+
+function generateRecs(r){
+const recs=[];
+if(r.posture&&r.posture.score<70)recs.push("Refer to physical therapy for postural correction");
+if(r.flags.some(f=>f.includes("frozen_shoulder")))recs.push("Urgent: evaluate for adhesive capsulitis");
+if(r.flags.some(f=>f.includes("lymphedema")))recs.push("Refer to lymphedema specialist for compression fitting");
+if(r.respiratory&&r.respiratory.chest_excursion_pct<3)recs.push("Pulmonary rehabilitation consult");
+if(r.balance&&r.balance.fall_risk==="high")recs.push("Fall prevention program recommended");
+if(r.neuropathy&&r.neuropathy.cipn_score>=2)recs.push("Neurology consult \u2014 CIPN grade "+r.neuropathy.cipn_score);
+if(r.flags.some(f=>f.includes("dysmetria")))recs.push("Assess for cerebellar involvement");
+if(r.flags.some(f=>f.includes("sarcopenia")))recs.push("Nutrition + resistance training referral");
+if(r.flags.some(f=>f.includes("cachexia")))recs.push("Urgent nutrition consult");
+if(r.fatigue&&r.fatigue.fatigue_score>=5)recs.push("Cancer-related fatigue management");
+if(!recs.length)recs.push("No immediate concerns \u2014 continue regular monitoring");
+return recs;
+}
+
+// Report rendering
+function renderReport(r){
+const el=document.getElementById("report");
+const scoreCls="score-"+r.risk_tier;
+const riskCls="risk-"+r.risk_tier;
+let h=`<div class="report-header">
+<div style="font-size:.85rem;color:var(--dim)">SCAN COMPLETE &bull; ${r.phases_completed.length}/7 PHASES &bull; ${r.total_frames} FRAMES</div>
+<div class="overall-score ${scoreCls}">${r.overall_score}</div>
+<div style="font-size:.85rem;color:var(--dim);margin-bottom:8px">Overall Health Score</div>
+<span class="risk-badge ${riskCls}">${r.risk_tier.toUpperCase()} RISK</span></div>`;
+
+h+=`<div class="report-grid">`;
+
+if(r.posture)h+=reportCard("\uD83E\uDDBB","Posture Analysis",[
+["Head Forward",r.posture.head_forward_angle+"\u00B0",r.posture.head_forward_angle>15?"danger":"ok"],
+["Shoulder Level",r.posture.shoulder_level_diff.toFixed(1)+"%",Math.abs(r.posture.shoulder_level_diff)>5?"warn":"ok"],
+["Trunk Lean",r.posture.trunk_lean.toFixed(1)+"\u00B0",Math.abs(r.posture.trunk_lean)>5?"warn":"ok"],
+["Alignment Score",r.posture.score+"/100",r.posture.score<70?"danger":r.posture.score<85?"warn":"ok"]
+]);
+
+if(r.lymphedema)h+=reportCard("\uD83D\uDCCF","Lymphedema Screen",[
+...r.lymphedema.segments.map(s=>[s.name.replace("_"," "),s.asymmetry_pct+"%",s.flag==="normal"?"ok":s.flag==="watch"?"warn":"danger"]),
+["ISL Stage",r.lymphedema.isl_stage+"/3",r.lymphedema.isl_stage>=2?"danger":r.lymphedema.isl_stage>=1?"warn":"ok"],
+["Risk",r.lymphedema.risk_level,r.lymphedema.risk_level==="normal"?"ok":"danger"]
+]);
+
+if(r.rom){
+const limited=r.rom.filter(j=>j.status!=="normal");
+const items=r.rom.slice(0,6).map(j=>[`${j.side} ${j.joint.replace(/_/g," ")}`,j.peak.toFixed(0)+"\u00B0/"+j.normal_max+"\u00B0",j.status==="normal"?"ok":j.status==="limited"?"warn":"danger"]);
+if(limited.length)items.push(["Limited Joints",limited.length+"","warn"]);
+h+=reportCard("\uD83E\uDDBE","Range of Motion",items);
+}
+
+if(r.respiratory)h+=reportCard("\uD83E\uDEC1","Respiratory",[
+["Breathing Rate",r.respiratory.breathing_rate_bpm+" bpm",r.respiratory.breathing_rate_bpm>20?"warn":"ok"],
+["Chest Expansion",r.respiratory.chest_excursion_pct.toFixed(1)+"%",r.respiratory.chest_excursion_pct<2?"danger":"ok"],
+["Synchrony",r.respiratory.synchrony_score.toFixed(0)+"/100",r.respiratory.synchrony_score<40?"danger":"ok"]
+]);
+
+if(r.balance)h+=reportCard("\u2696\uFE0F","Balance & Fall Risk",[
+["Sway Area",r.balance.sway_area_cm2+" cm\u00B2",r.balance.sway_area_cm2>10?"danger":"ok"],
+["Berg Score",r.balance.berg_score+"/4",r.balance.berg_score<2?"danger":r.balance.berg_score<3?"warn":"ok"],
+["Single Leg",r.balance.single_leg_time_s+"s",r.balance.single_leg_time_s<3?"warn":"ok"],
+["Fall Risk",r.balance.fall_risk,r.balance.fall_risk==="high"?"danger":r.balance.fall_risk==="moderate"?"warn":"ok"]
+]);
+
+if(r.neuropathy)h+=reportCard("\uD83E\uDDE0","Neuropathy & Tremor",[
+["CIPN Grade",r.neuropathy.cipn_score+"/4",r.neuropathy.cipn_score>=2?"danger":r.neuropathy.cipn_score>=1?"warn":"ok"],
+["Finger-Nose",r.neuropathy.finger_to_nose_accuracy+"/100",r.neuropathy.finger_to_nose_accuracy<60?"danger":"ok"],
+["Hand Steadiness L",r.neuropathy.hand_steadiness_left+"/100",r.neuropathy.hand_steadiness_left<50?"warn":"ok"],
+["Hand Steadiness R",r.neuropathy.hand_steadiness_right+"/100",r.neuropathy.hand_steadiness_right<50?"warn":"ok"],
+["Dysmetria",r.neuropathy.dysmetria?"YES":"No",r.neuropathy.dysmetria?"danger":"ok"]
+]);
+
+if(r.composition)h+=reportCard("\uD83C\uDFCB\uFE0F","Body Composition",[
+["Waist-Hip Ratio",r.composition.waist_hip_ratio,"ok"],
+["Shoulder-Hip Ratio",r.composition.shoulder_hip_ratio,"ok"],
+["Sarcopenia Risk",r.composition.sarcopenia_risk,r.composition.sarcopenia_risk==="normal"?"ok":"danger"],
+["Symmetry",r.composition.body_symmetry_score+"/100",r.composition.body_symmetry_score<80?"warn":"ok"]
+]);
+
+if(r.fatigue)h+=reportCard("\uD83D\uDE34","Fatigue Assessment",[
+["Fatigue Score",r.fatigue.fatigue_score+"/10",r.fatigue.fatigue_score>=5?"danger":r.fatigue.fatigue_score>=3?"warn":"ok"],
+...r.fatigue.indicators.map(i=>[i.replace(/_/g," "),"Detected","warn"])
+]);
+
+h+=`</div>`;
+
+if(r.flags.length)h+=`<div class="flags-section"><div class="rc-title"><span class="icon">\u26A0\uFE0F</span>Clinical Flags</div>${r.flags.map(f=>`<span class="flag-chip">${f.replace(/_/g," ")}</span>`).join("")}</div>`;
+
+if(r.recommendations.length)h+=`<div class="recs-section"><div class="rc-title"><span class="icon">\uD83D\uDCCB</span>Recommendations</div>${r.recommendations.map(r2=>`<div class="rec-item">${r2}</div>`).join("")}</div>`;
+
+el.innerHTML=h;el.classList.add("show");
+el.scrollIntoView({behavior:"smooth"});
+}
+
+function reportCard(icon,title,metrics){
+return`<div class="report-card"><div class="rc-title"><span class="icon">${icon}</span>${title}</div>${metrics.map(([l,v,s])=>`<div class="rc-metric"><span class="label">${l}</span><span class="val val-${s||"ok"}">${v}</span></div>`).join("")}</div>`;
+}
+
+// Init
+startCamera();
+</script>
+</body>
+</html>
